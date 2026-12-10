@@ -195,7 +195,7 @@ private func evaClockNow() -> Double {
 /// would suppress the banner at the exact moment it should appear. The speed gate is 2.5 km/h instead
 /// of 0.5 to ride out the idle drift (0.5-1.5 km/h) these controllers report at a standstill.
 private func evaParkRequest(_ s: TelemetrySnapshot) -> Bool {
-    s.vehicleMainPowerOn == false && s.speedKmh < 2.5
+    return s.vehicleMainPowerOn == false && s.speedKmh < 2.5
 }
 
 /// Advances the parked banner and returns just the presence, 0…1.
@@ -272,7 +272,7 @@ private func evaEaseOutCubic(_ x: Double) -> Double {
 
 /// Normalised progress of a stage that starts at `start` and lasts `len` seconds.
 private func evaStage(_ t: Double, _ start: Double, _ len: Double) -> Double {
-    dClamp((t - start) / dMax(0.001, len), 0.0, 1.0)
+    return dClamp((t - start) / dMax(0.001, len), 0.0, 1.0)
 }
 
 /// Backdrop reads the same gear hue, so badge and ambient light can never drift apart.
@@ -486,7 +486,11 @@ private func drawEvaBattery(
     let m = ctx.metrics
     let b = ctx.battery
     let amber = evaAmber()
-    let pct = b.percent == nil ? 0 : b.percent!
+    // Bound explicitly: FluxVM has no force unwrap.
+    var pct = 0
+    if let bp = b.percent {
+        pct = bp
+    }
     let pctFrac = dClamp(toDouble(pct) / 100.0, 0.0, 1.0)
 
     canvas.drawText(
@@ -642,7 +646,11 @@ private func drawEvaOutput(
     )
 
     if pm > 0.02 {
-        let watts = ctx.s.vehiclePowerWatts == nil ? ctx.fx.lastValidPowerWatts : ctx.s.vehiclePowerWatts!
+        // Hold the last live reading instead of unwrapping: FluxVM has no force unwrap.
+        var watts = ctx.fx.lastValidPowerWatts
+        if let liveWatts = ctx.s.vehiclePowerWatts {
+            watts = liveWatts
+        }
         let kwText = fmt1(dAbs(watts) / 1000.0)
         let isRegen = watts < -40.0
         let col = isRegen ? evaPurple() : mixColor(evaAmber(), evaRed(), dClamp((ctx.fx.loadOutFrac - 0.78) / 0.22, 0.0, 1.0))
