@@ -1,0 +1,126 @@
+# EVA 终端 · NERV 座舱（NinebotDash 热加载主题）
+
+九号电动车仪表 App [NinebotDash](https://github.com/zyfzsi/NinebotDash) 的热加载主题，FluxVM 沙盒运行，改完推上去就能更新，不用重新打包 App。
+
+- 主题 id：`eva_nerv_console`
+- 作者：Duang
+- 需要 App：v1.7.0 及以上（热加载从 v1.7.0 开始支持）
+- 协议：GPL-3.0-only
+
+## 目录结构
+
+```
+.
+├── theme.json                 # 主题清单（Schema v1）
+├── EvaConsoleTheme.swift      # 主题源码，入口 drawEvaConsoleTheme
+├── preview.jpg                # 市场卡片预览图 848×480
+├── LICENSE                    # GPL-3.0
+└── assets/                    # 6 张档位立绘
+    ├── evaconsole_asuka_school.png    # A 档
+    ├── evaconsole_asuka_casual.png    # E 档
+    ├── evaconsole_asuka_coast.png     # C 档（金属插入栓座机）
+    ├── evaconsole_02_berserk.png      # F 档（二号机全幅）
+    ├── evaconsole_asuka_combat.png    # X1 档
+    └── evaconsole_02.png              # X2 档
+```
+
+## 本地预览
+
+在 NinebotDash 仓库目录下执行，`--hot-theme` 传**本目录的绝对路径**，保存 `.swift` 后 0.5 秒自动热重载：
+
+```
+cd ~/Desktop/NinebotDash
+swift run NinebotDashPreview --hot-theme ~/Desktop/eva-console-hot --port 9888
+```
+
+浏览器打开 `http://127.0.0.1:9888`。
+
+导出多工况静态图检查：
+
+```
+swift run NinebotDashPreview --hot-theme ~/Desktop/eva-console-hot --dump-states ./preview_out
+```
+
+打包成离线安装包：
+
+```
+python3.12 Tools/theme_pkg.py validate ~/Desktop/eva-console-hot
+python3.12 Tools/theme_pkg.py pack ~/Desktop/eva-console-hot -o ./eva_nerv_console-v1.0.0.ndtheme
+```
+
+## 上传到自己的仓库
+
+1. 在 GitHub 新建**公开**仓库，例如 `ninebot-theme-eva-console`，不要勾选任何初始化文件。
+
+2. 把本目录的**内容**（不是目录本身）作为仓库根推上去：
+
+```
+cd ~/Desktop/eva-console-hot
+git init
+git add .
+git commit -m "feat: EVA 终端 v1.0.0"
+git branch -M main
+git remote add origin https://github.com/Emilitiy/ninebot-theme-eva-console.git
+git push -u origin main
+```
+
+3. 确认仓库根能看到 `theme.json`。如果 `theme.json` 在子目录里，导入时要带 `#子目录`。
+
+## 在 App 里导入
+
+打开 NinebotDash → 底部「主题画廊」→ 右上角进入「主题市场 / 导入」→ 选 **Git 仓库**，输入下面任意一种：
+
+```
+Emilitiy/ninebot-theme-eva-console
+```
+
+```
+https://github.com/Emilitiy/ninebot-theme-eva-console
+```
+
+带版本或子目录时：
+
+```
+github:Emilitiy/ninebot-theme-eva-console@main
+github:Emilitiy/ninebot-theme-eva-console@main#themes/eva
+```
+
+也支持 Gitee / GitCode / AtomGit，把前缀换成 `gitee:` / `gitcode:` / `atomgit:` 即可。装好后在主题库里选「EVA 终端」使用。
+
+## 怎么更新
+
+改完源码直接：
+
+```
+git add -A && git commit -m "tweak: ..." && git push
+```
+
+App 每次启动会在后台静默比对仓库里 `theme.json` 的版本号和入口源码的 SHA-256，发现变化后在首页顶部弹「发现 1 个主题有更新 · 一键更新」。也可以进「主题库」，右上角按钮会高亮成「可更新(1)」。
+
+改 `theme.json` 里的 `version` 字段（`1.0.0` → `1.0.1`）比只改代码更容易识别，建议每次有实际改动都递增。
+
+## 上架官方市场（可选）
+
+想让全网车友在「主题市场」里直接搜到，向 [zyfzsi/NinebotDash-Themes](https://github.com/zyfzsi/NinebotDash-Themes) 的 `repos/` 提交一个注册文件 `repos/emilitiy-eva_nerv_console.json`：
+
+```json
+{
+  "repo": "https://github.com/Emilitiy/ninebot-theme-eva-console",
+  "subpath": "",
+  "ref": "main",
+  "mirrors": []
+}
+```
+
+PR 合并后 CI 会锁定 commit SHA、为每个文件生成 SHA-256 并发布索引，索引每 6 小时自动巡检一次你的仓库。
+
+## 已知限制
+
+FluxVM 沙盒没有墙钟（`Date`）也没有 `squareRoot`，主题已针对性地改写：
+
+- 动画时间源改为按帧累加 `ctx.fx.dt`，并新增 `EvaClock` 驱动同步率条的呼吸相位
+- `ctx.fx.didSnap` 为真（BLE 断包、帧间隔超 2 秒）时，驻车横幅与立绘直接跳到终态，而不是冻在半展开
+- 4 处 `.squareRoot()` 换成手写牛顿迭代 `evaSqrt`
+- 元组返回与强制解包全部改为单值返回 / `if let`
+
+所以脚撑放下瞬间如果立刻断连，看到的是已经展开好的「駐車中」面板，不是完整播放的动画。
