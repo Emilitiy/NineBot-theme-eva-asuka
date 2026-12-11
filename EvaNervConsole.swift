@@ -181,6 +181,17 @@ private final class EvaClock {
 
 private let evaClock = EvaClock()
 
+/// Latched last-known values for the two readouts the BLE profile clears on radio silence:
+/// `powerWatts` is dropped after 3 s and `batteryPercent` after 15 s without an update. Without a
+/// latch the power figure vanishes and the battery block blinks to `--` whenever the controller or
+/// BMS goes quiet for a poll cycle, which reads as "the theme can't read my data". Same
+/// shared-reference contract as `EvaParkTimeline`.
+private final class EvaDataHold {
+    var pct: Double = -1.0
+}
+
+private let evaDataHold = EvaDataHold()
+
 private func evaClockTick(dt: Double) {
     evaClock.seconds = dRem(evaClock.seconds + dClamp(dt, 0.0, 0.12), 3600.0)
 }
@@ -510,10 +521,19 @@ private func drawEvaBattery(
     let m = ctx.metrics
     let b = ctx.battery
     let amber = evaAmber()
-    // Bound explicitly: FluxVM has no force unwrap.
+    // Bound explicitly: FluxVM has no force unwrap. A latched value is prefixed with "~" so a held
+    // reading is never mistaken for a live one.
     var pct = 0
+    var pctFresh = false
     if let bp = b.percent {
         pct = bp
+        pctFresh = true
+        evaDataHold.pct = toDouble(bp)
+    }
+    if !pctFresh {
+        if evaDataHold.pct >= 0.0 {
+            pct = roundInt(evaDataHold.pct)
+        }
     }
     let pctFrac = dClamp(toDouble(pct) / 100.0, 0.0, 1.0)
 
@@ -526,7 +546,13 @@ private func drawEvaBattery(
         align: DashTextAlign.left
     )
 
-    let numText = b.hasData ? "\(pct)" : "--"
+    var numText = "--"
+    if pctFresh {
+        numText = "\(pct)"
+    }
+    if !pctFresh && evaDataHold.pct >= 0.0 {
+        numText = "~\(pct)"
+    }
     let numSz = mSp(m, 44.0)
     canvas.drawText(
         text: numText,
@@ -677,9 +703,19 @@ private func drawEvaOutput(
         align: DashTextAlign.right
     )
 
-    if pm > 0.02 {
+    // The BLE profile clears `vehiclePowerWatts` after 3 s without an update, which used to drive
+    // `powerMix` to zero and hand this whole zone to the G readout — on a real bike that reads as
+    // the power figure randomly disappearing. Keep showing the last non-zero reading while the link
+    // is up, and only fall through to G when there is no cached value either (a genuine 0 W idle
+    // still lands here, because a live 0 updates the cache and clears the hold).
+    let heldWatts = ctx.fx.lastValidPowerWatts
+    let holdPower = dAbs(heldWatts) > 1.0 && ctx.s.bleConnected
+    let showPower = pm > 0.02 || holdPower
+    let powerAlpha = pm > 0.02 ? pm : 0.55
+
+    if showPower {
         // Hold the last live reading instead of unwrapping: FluxVM has no force unwrap.
-        var watts = ctx.fx.lastValidPowerWatts
+        var watts = heldWatts
         if let liveWatts = ctx.s.vehiclePowerWatts {
             watts = liveWatts
         }
@@ -691,22 +727,26 @@ private func drawEvaOutput(
             x: rightX, y: topY + mHy(m, 40.0),
             size: mSp(m, 40.0),
             weight: DashFontWeight.heavy,
-            color: withAlpha(col, alpha * pm),
+            color: withAlpha(col, alpha * powerAlpha),
             align: DashTextAlign.right,
             monoDigits: true,
-            glowColor: withAlpha(col, 0.26 * alpha * pm)
+            glowColor: withAlpha(col, 0.26 * alpha * powerAlpha)
         )
+        var unitText = isRegen ? "kW · 回收" : "kW"
+        if pm <= 0.02 {
+            unitText = "kW · 保持"
+        }
         canvas.drawText(
-            text: isRegen ? "kW · 回收" : "kW",
+            text: unitText,
             x: rightX, y: topY + mHy(m, 58.0),
             size: mSp(m, 11.0),
             weight: DashFontWeight.bold,
-            color: withAlpha(pal.textSecondary, alpha * pm),
+            color: withAlpha(pal.textSecondary, alpha * powerAlpha),
             align: DashTextAlign.right
         )
     }
 
-    if pm < 0.98 {
+    if pm < 0.98 && !showPower {
         let g = ctx.s.longitudinalG
         canvas.drawText(
             text: fmtSigned2(g),
