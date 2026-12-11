@@ -12,7 +12,7 @@
 ```
 .
 ├── theme.json                 # 主题清单（Schema v1）
-├── EvaConsoleTheme.swift      # 主题源码，入口 drawEvaConsoleTheme
+├── EvaNervConsole.swift      # 主题源码，入口 drawEvaConsoleTheme
 ├── preview.jpg                # 市场卡片预览图 848×480
 ├── LICENSE                    # GPL-3.0
 └── assets/                    # 6 张档位立绘

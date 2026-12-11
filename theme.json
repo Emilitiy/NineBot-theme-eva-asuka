@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "eva_nerv_console",
-  "version": "1.1.1",
+  "version": "1.1.4",
   "minAppVersion": "1.7.0",
   "name": "EVA 终端",
   "shortTag": "NERV",
@@ -21,7 +21,7 @@
     "scifi",
     "mechanical"
   ],
-  "entryFile": "EvaConsoleTheme.swift",
+  "entryFile": "EvaNervConsole.swift",
   "entry": "drawEvaConsoleTheme",
   "nitroEntry": "drawEvaNitroEffect",
   "preview": "preview.jpg",
