@@ -610,6 +610,10 @@ private func drawEvaSpeed(
     let s = ctx.s
     let speedText = "\(iMax(0, roundInt(s.speedKmh)))"
 
+    // Mecha readout: Chakra Petch (DashFontDesign.mecha) with a slight forward lean reads as
+    // a cockpit instrument panel instead of a rounded system font.
+    canvas.setFontDesign(design: DashFontDesign.mecha)
+
     if ghost {
         canvas.drawText(
             text: speedText,
@@ -619,7 +623,8 @@ private func drawEvaSpeed(
             color: rgba(244.0, 237.0, 228.0, 0.045 * alpha),
             align: DashTextAlign.center,
             monoDigits: true,
-            kern: -2.0
+            skew: 0.055,
+            kern: -1.0
         )
     }
 
@@ -632,8 +637,11 @@ private func drawEvaSpeed(
         align: DashTextAlign.center,
         monoDigits: true,
         glowColor: rgba(232.0, 137.0, 42.0, 0.16 * alpha),
-        kern: -2.0
+        skew: 0.055,
+        kern: -1.0
     )
+
+    canvas.setFontDesign(design: DashFontDesign.standard)
 
     canvas.drawText(
         text: ctx.metrics.isCompactScreen ? "KM/H" : "KM/H  時速",
@@ -2043,7 +2051,7 @@ public func drawEvaNitroEffect(
         canvas.drawText(
             text: "AT 力場 · 展開",
             x: W * 0.5,
-            y: bandH * 0.50,
+            y: bandH * 0.78,
             size: H * 0.054,
             weight: DashFontWeight.heavy,
             color: withAlpha(bone, 0.98 * fade * strobe),

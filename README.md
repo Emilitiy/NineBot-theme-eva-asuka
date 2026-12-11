@@ -45,12 +45,12 @@ swift run NinebotDashPreview --hot-theme ~/Desktop/eva-console-hot --dump-states
 
 ```
 python3.12 Tools/theme_pkg.py validate ~/Desktop/eva-console-hot
-python3.12 Tools/theme_pkg.py pack ~/Desktop/eva-console-hot -o ./eva_nerv_console-v1.0.0.ndtheme
+python3.12 Tools/theme_pkg.py pack ~/Desktop/eva-console-hot -o ./eva_nerv_console-v1.1.5.ndtheme
 ```
 
 ## 上传到自己的仓库
 
-1. 在 GitHub 新建**公开**仓库，例如 `ninebot-theme-eva-console`，不要勾选任何初始化文件。
+1. 在 GitHub 新建**公开**仓库，例如 `NineBot-theme-eva-asuka`，不要勾选任何初始化文件。
 
 2. 把本目录的**内容**（不是目录本身）作为仓库根推上去：
 
@@ -58,9 +58,9 @@ python3.12 Tools/theme_pkg.py pack ~/Desktop/eva-console-hot -o ./eva_nerv_conso
 cd ~/Desktop/eva-console-hot
 git init
 git add .
-git commit -m "feat: EVA 终端 v1.0.0"
+git commit -m "feat: EVA 终端 v1.1.5"
 git branch -M main
-git remote add origin https://github.com/Emilitiy/ninebot-theme-eva-console.git
+git remote add origin https://github.com/Emilitiy/NineBot-theme-eva-asuka.git
 git push -u origin main
 ```
 
@@ -71,18 +71,18 @@ git push -u origin main
 打开 NinebotDash → 底部「主题画廊」→ 右上角进入「主题市场 / 导入」→ 选 **Git 仓库**，输入下面任意一种：
 
 ```
-Emilitiy/ninebot-theme-eva-console
+Emilitiy/NineBot-theme-eva-asuka
 ```
 
 ```
-https://github.com/Emilitiy/ninebot-theme-eva-console
+https://github.com/Emilitiy/NineBot-theme-eva-asuka
 ```
 
 带版本或子目录时：
 
 ```
-github:Emilitiy/ninebot-theme-eva-console@main
-github:Emilitiy/ninebot-theme-eva-console@main#themes/eva
+github:Emilitiy/NineBot-theme-eva-asuka@main
+github:Emilitiy/NineBot-theme-eva-asuka@main#themes/eva
 ```
 
 也支持 Gitee / GitCode / AtomGit，把前缀换成 `gitee:` / `gitcode:` / `atomgit:` 即可。装好后在主题库里选「EVA 终端」使用。
@@ -99,13 +99,22 @@ App 每次启动会在后台静默比对仓库里 `theme.json` 的版本号和�
 
 改 `theme.json` 里的 `version` 字段（`1.0.0` → `1.0.1`）比只改代码更容易识别，建议每次有实际改动都递增。
 
+## 更新记录
+
+### v1.1.5
+
+- 氮气警报带标题「AT 力場 · 展開」从带高中线（`bandH * 0.50`）下移到 `bandH * 0.78`，避开加高后带子上半部分的空档
+- 速度数字改用机甲字体 `DashFontDesign.mecha`（Chakra Petch Bold，取不到时退回 DIN Condensed Bold），并加约 3° 前倾（`skew: 0.055`）
+- 速度数字字距由 `-2.0` 放宽到 `-1.0`，适配机甲体的窄字身
+- 底部 `KM/H 時速` 仍用系统字体，机甲体只作用于数字，避免整屏字形同质化
+
 ## 上架官方市场（可选）
 
 想让全网车友在「主题市场」里直接搜到，向 [zyfzsi/NinebotDash-Themes](https://github.com/zyfzsi/NinebotDash-Themes) 的 `repos/` 提交一个注册文件 `repos/emilitiy-eva_nerv_console.json`：
 
 ```json
 {
-  "repo": "https://github.com/Emilitiy/ninebot-theme-eva-console",
+  "repo": "https://github.com/Emilitiy/NineBot-theme-eva-asuka",
   "subpath": "",
   "ref": "main",
   "mirrors": []
