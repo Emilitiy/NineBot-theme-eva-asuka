@@ -167,6 +167,7 @@ private final class EvaParkTimeline {
     var presence: Double = 0.0   // 0 = fully hidden, 1 = fully deployed
     var elapsed: Double = 0.0    // seconds since the banner started deploying
     var latched: Bool = false    // park request held across the BLE drop that follows a stand-down
+    var trickleSince: Double = -1.0  // clock time when the 10-150 W trickle began, -1 = not in it
 }
 
 private let evaParkTimeline = EvaParkTimeline()
@@ -198,6 +199,26 @@ private func evaParkRequest(_ s: TelemetrySnapshot) -> Bool {
     return s.vehicleMainPowerOn == false && s.speedKmh < 2.5
 }
 
+/// Second standstill signature: H-style parking. The controller stays powered but holds the wheel
+/// still while drawing a small trickle (30-100 W) for itself; a rolling bike cannot sustain that
+/// for three seconds, and a sleeping bike reports nothing at all. Driven by the local second counter,
+/// since FluxVM offers no wall clock.
+private func evaParkTrickle(_ s: TelemetrySnapshot, now: Double) -> Bool {
+    let tl = evaParkTimeline
+    var watts = -1.0
+    if let live = s.vehiclePowerWatts { watts = live }
+    let candidate = s.speedKmh <= 0.5 && watts > 30.0 && watts < 100.0
+    if !candidate {
+        tl.trickleSince = -1.0
+        return false
+    }
+    if tl.trickleSince < 0.0 || now < tl.trickleSince {
+        tl.trickleSince = now
+        return false
+    }
+    return (now - tl.trickleSince) >= 3.0
+}
+
 /// Advances the parked banner and returns just the presence, 0…1.
 ///
 /// FluxVM has no wall clock and no tuple returns, so the frame delta comes in as `dt` and the
@@ -205,7 +226,7 @@ private func evaParkRequest(_ s: TelemetrySnapshot) -> Bool {
 /// (`ctx.fx.didSnap`, which happens when BLE drops or the frame gap exceeds two seconds) the caller
 /// passes `dt = 0` and `snap = true`, and the banner jumps straight to its settled state instead of
 /// freezing half-deployed — a flung-out stand kills the link, so that is the common case.
-private func evaParkDeploy(locked: Bool, poweredOn: Bool?, speedKmh: Double, dt: Double, snap: Bool) -> Double {
+private func evaParkDeploy(locked: Bool, poweredOn: Bool?, speedKmh: Double, trickle: Bool, dt: Double, snap: Bool) -> Double {
     let tl = evaParkTimeline
     let step = dClamp(dt, 0.0, 0.12)
 
@@ -213,7 +234,10 @@ private func evaParkDeploy(locked: Bool, poweredOn: Bool?, speedKmh: Double, dt:
     // so re-deriving the request every frame would drop the banner mid-animation. Hold it until the
     // bike is demonstrably powered on again or actually rolling.
     if locked { tl.latched = true }
-    if poweredOn == true || speedKmh > 3.5 { tl.latched = false }
+    // A powered bike normally clears the latch, but the H-style signature keeps power on while
+    // parked, so a live trickle has to hold it.
+    if speedKmh > 3.5 { tl.latched = false }
+    if poweredOn == true && !trickle { tl.latched = false }
 
     if snap {
         tl.presence = tl.latched ? 1.0 : 0.0
@@ -788,7 +812,7 @@ private func evaFigureSwap() -> Double {
 /// Split into three single-value lookups because FluxVM has no tuple returns; the three tables are
 /// kept adjacent so they read as one row per portrait.
 private func evaFigureAspect(_ name: String) -> Double {
-    if name == "evaconsole_02_berserk" { return 0.778 }
+    if name == "evaconsole_02_berserk" { return 1.1667 }
     if name == "evaconsole_asuka_coast" { return 1.295 }
     return 0.6667
 }
@@ -796,16 +820,16 @@ private func evaFigureAspect(_ name: String) -> Double {
 private func evaFigureHeight(_ name: String) -> Double {
     // Full-body unit: fills the panel height. Entry plug cradle shot: sits high so the mid band
     // underneath stays readable.
-    if name == "evaconsole_02_berserk" { return 0.92 }
-    if name == "evaconsole_asuka_coast" { return 0.62 }
+    if name == "evaconsole_02_berserk" { return 0.708 }
+    if name == "evaconsole_asuka_coast" { return 0.772 }
     return 0.62
 }
 
 private func evaFigureCenterY(_ name: String) -> Double {
     // The cradle shot is a landscape composition (long metal seat + hex pad floor), so its vertical
     // anchor lifts to 0.34 to keep the numbers in the middle of the panel uncovered.
-    if name == "evaconsole_02_berserk" { return 0.50 }
-    if name == "evaconsole_asuka_coast" { return 0.34 }
+    if name == "evaconsole_02_berserk" { return 0.518 }
+    if name == "evaconsole_asuka_coast" { return 0.581 }
     return 0.50
 }
 
@@ -1269,11 +1293,15 @@ public func drawEvaConsoleTheme(
     //
     // Trigger source: `evaParkLocked` (lock bit of DIS 0x01:0xB2 + speed 0). The BLE profile has no
     // kickstand field, so a deployed stand is only visible through the lock it causes.
-    let parkRequested = evaParkRequest(s)
+    // Two standstill signatures share one banner: power cut with the wheel stopped, or a steady
+    // 10-150 W trickle with the wheel stopped for two seconds (the H-gear case).
+    let tricklePark = evaParkTrickle(s, now: evaClockNow())
+    let parkRequested = evaParkRequest(s) || tricklePark
     let parkShow = evaParkDeploy(
         locked: parkRequested,
         poweredOn: s.vehicleMainPowerOn,
         speedKmh: s.speedKmh,
+        trickle: tricklePark,
         dt: ctx.fx.dt,
         snap: ctx.fx.didSnap
     )
@@ -1342,7 +1370,7 @@ public func drawEvaConsoleTheme(
     let fitPt = (zoneR - zoneL) / (toDouble(iMax(2, strLen(speedText))) * 0.68)
     let heightPt = dClamp(hero.height * 0.56, 92.0, 190.0) * (strLen(speedText) >= 3 ? 1.0 : 1.10)
     let speedSz = dMin(dMin(mSp(m, heightPt), fitPt), hero.height * 0.58)
-    let speedCy = hero.midY - mHy(m, 4.0)
+    let speedCy = hero.midY + mHy(m, 6.0)
     drawEvaSpeed(
         canvas: canvas, ctx: ctx, pal: pal,
         cx: speedCx, cy: speedCy, size: speedSz,
@@ -1864,11 +1892,14 @@ public func drawEvaNitroEffect(
         let ramp = smoothstep(dClamp(rawT / 0.85, 0.0, 1.0))
         let syncVal = roundInt(400.0 * ramp)
         let settle = dClamp((rawT - 0.85) / 0.40, 0.0, 1.0)
-        let jitter = (1.0 - settle) * unit * 0.007
-        let jx = jitter * dSin(now * 47.0)
-        let jy = jitter * dSin(now * 39.0)
+        let jitter = (1.0 - settle) * unit * 0.006
+        // Shake stepped off the shuttle phase (~3.4 Hz) so 15 fps still resolves it; the old
+        // 47 / 39 rad/s pair landed barely two frames per cycle and read as random noise.
+        let wobble = ctx.fx.shuttlePhase * 6.283185307179586
+        let jx = jitter * dSin(wobble)
+        let jy = jitter * dSin(wobble + 1.9)
         let bigSize = H * 0.300
-        let bigY = H * 0.352 + jy
+        let bigY = H * 0.374 + jy
 
         canvas.drawText(
             text: "NERV // AT FIELD DEPLOYED",
@@ -1996,17 +2027,19 @@ public func drawEvaNitroEffect(
     // 6. Stage 1 alarm: a hazard placard drops in at the top of the screen and the cockpit keeps
     //    running underneath. Captions live inside the placard so they never fight the speed readout.
     if stMix > 0.02 {
-        let beat = dClamp(dSin(el * 24.0) * 0.5 + 0.5, 0.0, 1.0)
+        // Alarm strobe now rides the engine's own phase (3.6 -> 4.8 Hz, stepped so it stays
+        // alias-free at both 15 and 30 fps) instead of a free-running sin(effectTime).
+        let beat = dClamp(dSin(ctx.fx.strobePhase * 6.283185307179586) * 0.5 + 0.5, 0.0, 1.0)
         let strobe = 0.35 + 0.65 * beat
         let fade = stMix * stMix
-        let bandH = H * 0.128
+        let bandH = H * 0.196
         canvas.fillRect(
             rect: DashRect(x: 0.0, y: 0.0, width: W, height: H),
             color: rgba(170.0, 12.0, 18.0, 0.18 * stMix * strobe * intensity)
         )
         canvas.fillRect(
             rect: DashRect(x: 0.0, y: 0.0, width: W, height: bandH),
-            color: rgba(8.0, 4.0, 6.0, 0.72 * fade)
+            color: rgba(8.0, 4.0, 6.0, 0.90 * fade)
         )
         evaHazardBand(
             canvas: canvas, m: ctx.metrics,
@@ -2040,7 +2073,7 @@ public func drawEvaNitroEffect(
     if ign > 0.02 {
         canvas.fillRect(
             rect: DashRect(x: 0.0, y: 0.0, width: W, height: H),
-            color: rgba(255.0, 236.0, 210.0, dClamp(0.62 * ign, 0.0, 0.68))
+            color: rgba(255.0, 96.0, 68.0, dClamp(0.66 * ign, 0.0, 0.74))
         )
     }
 
