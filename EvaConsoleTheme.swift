@@ -1109,9 +1109,7 @@ private func drawEvaLoad(
     let frac = isRegen ? regenFrac : outFrac
     // Output reads blue, regen reads green — one colour per energy direction, no gradient soup.
     let outCol = rgba(70.0, 179.0, 230.0)
-    let col = isRegen
-        ? evaGreen()
-        : mixColor(outCol, rgba(146.0, 226.0, 255.0), dClamp((frac - 0.55) / 0.45, 0.0, 1.0))
+    let col = isRegen ? evaGreen() : mixColor(outCol, rgba(146.0, 226.0, 255.0), dClamp((frac - 0.55) / 0.45, 0.0, 1.0))
 
     canvas.drawText(
         text: isRegen ? "回收 REGEN" : "負載 LOAD",
@@ -1184,9 +1182,7 @@ private func drawEvaNitro(
     // reports one, otherwise keep falling back to the throttle-power estimate.
     let tankLive = ctx.s.nitro.isEnabled && (ctx.s.nitro.hasTank || ctx.s.nitro.isActive)
     let tankBurning = ctx.s.nitro.isActive && tankLive
-    let target = tankLive
-        ? dClamp(ctx.s.nitro.levelPercent / 100.0, 0.0, 1.0)
-        : dClamp(ctx.fx.powerMix, 0.0, 1.0)
+    let target = tankLive ? dClamp(ctx.s.nitro.levelPercent / 100.0, 0.0, 1.0) : dClamp(ctx.fx.powerMix, 0.0, 1.0)
     let shown = hasN2 ? target * (1.0 - pulse) : pulse
     let dim = hasN2 ? 1.0 : (0.38 + 0.62 * pulse)
     let load = hasN2 ? (1.0 - pulse) : 0.0
@@ -1527,10 +1523,7 @@ public func drawEvaConsoleTheme(
         if parkT < 0.62 {
             let scanP = evaEaseOutCubic(evaStage(parkT, 0.04, 0.44))
             let scanY = plateY + plateH * scanP
-            let scanA = parkShow
-                * 0.55
-                * evaStage(parkT, 0.04, 0.06)
-                * (1.0 - evaStage(parkT, 0.40, 0.18))
+            let scanA = parkShow * 0.55 * evaStage(parkT, 0.04, 0.06) * (1.0 - evaStage(parkT, 0.40, 0.18))
             if scanA > 0.01 {
                 canvas.fillRect(
                     rect: DashRect(
@@ -2079,3 +2072,4 @@ public func drawEvaNitroEffect(
 
     canvas.restore()
 }
+//（注：内容由AI生成）
