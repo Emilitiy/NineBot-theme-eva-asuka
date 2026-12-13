@@ -237,19 +237,35 @@ private func evaClockNow() -> Double {
 /// deployed stand kills vehicle power and the link drops a moment later, so requiring `bleConnected`
 /// would suppress the banner at the exact moment it should appear. The speed gate is 2.5 km/h instead
 /// of 0.5 to ride out the idle drift (0.5-1.5 km/h) these controllers report at a standstill.
+/// Second path covers controllers that never report the lock bit: 0 km/h with zero current draw.
 private func evaParkRequest(_ s: TelemetrySnapshot) -> Bool {
-    return s.vehicleMainPowerOn == false && s.speedKmh < 2.5
+    // Reported power-off: the controller advertises the lock bit, so this is the reliable signature.
+    if s.vehicleMainPowerOn == false && s.speedKmh < 2.5 {
+        return true
+    }
+    // Silent power-off: some controllers never expose 0x01:0xB2 and leave the flag nil, so a reported
+    // shut-down never arrives. A dead stop drawing nothing is the same state seen from outside. Note
+    // this deliberately overlaps "idling at a red light" — the latch in `evaParkDeploy` throws the
+    // request away on the same frame while `vehicleMainPowerOn` is still true, so only a bike that is
+    // both stopped and not reporting power keeps the banner.
+    var hasWatts = false
+    var watts = 0.0
+    if let live = s.vehiclePowerWatts {
+        watts = live
+        hasWatts = true
+    }
+    return s.speedKmh < 0.5 && hasWatts && dAbs(watts) < 5.0
 }
 
 /// Second standstill signature: H-style parking. The controller stays powered but holds the wheel
-/// still while drawing a small trickle (30-100 W) for itself; a rolling bike cannot sustain that
+/// still while drawing a steady trickle (30-150 W) for itself; a rolling bike cannot sustain that
 /// for three seconds, and a sleeping bike reports nothing at all. Driven by the local second counter,
 /// since FluxVM offers no wall clock.
 private func evaParkTrickle(_ s: TelemetrySnapshot, now: Double) -> Bool {
     let tl = evaParkTimeline
     var watts = -1.0
     if let live = s.vehiclePowerWatts { watts = live }
-    let candidate = s.speedKmh <= 0.5 && watts > 30.0 && watts < 100.0
+    let candidate = s.speedKmh < 1.0 && watts >= 30.0 && watts <= 150.0
     if !candidate {
         tl.trickleSince = -1.0
         return false
@@ -405,41 +421,76 @@ private func drawEvaBackdrop(canvas: DashCanvas, ctx: DashThemeContext) {
     let dx = r * 1.7320508
     let dy = r * 1.5
     let lineW = mLine(m, 1.0)
+    // Cell corner offsets, precomputed once. A flat-top hexagon is always built from the same six
+    // angles (-30/30/90/150/210/270 degrees), so the lattice needs no trigonometry at all: about
+    // 1200 sin/cos calls per frame came out of here.
+    let hx = r * 0.8660254
+    let hy = r * 0.5
     // Shift wave: on a gear change a ring of lit cells sweeps outward from the plate centre, so the
-    // entire panel reacts instead of only the badge. The distance work is skipped when idle.
-    let waveCx = sp.width * 0.5
-    let waveCy = sp.height * 0.5
-    let waveMax = evaSqrt(waveCx * waveCx + waveCy * waveCy)
-    let waveFront = (1.0 - pulse) * waveMax * 1.12
-    let waveBand = r * 1.9
-    var row = 0
-    var cy = -r * 0.6
-    while cy < sp.height + r {
-        var cx = -r
-        if row % 2 == 1 {
-            cx = cx + dx * 0.5
-        }
-        while cx < sp.width + dx {
-            var cellAlpha = 0.075
-            if pulse > 0.02 {
+    // entire panel reacts instead of only the badge. Only that sub-second window needs per-cell
+    // shading. The rest of the time every cell shares one alpha, so the whole lattice is emitted as
+    // a single path and stroked once instead of ~100 separate strokes per frame.
+    if pulse > 0.02 {
+        let waveCx = sp.width * 0.5
+        let waveCy = sp.height * 0.5
+        let waveMax = evaSqrt(waveCx * waveCx + waveCy * waveCy)
+        let waveFront = (1.0 - pulse) * waveMax * 1.12
+        let waveBand = r * 1.9
+        var row = 0
+        var cy = -r * 0.6
+        while cy < sp.height + r {
+            var cx = -r
+            if row % 2 == 1 {
+                cx = cx + dx * 0.5
+            }
+            while cx < sp.width + dx {
                 let ex = cx - waveCx
                 let ey = cy - waveCy
                 let dist = evaSqrt(ex * ex + ey * ey)
                 let near = dClamp(1.0 - dAbs(dist - waveFront) / waveBand, 0.0, 1.0)
-                cellAlpha = cellAlpha + near * 0.85 * pulse
+                canvas.strokePath(
+                    path: evaHexPath(cx, cy, r),
+                    color: rgba(232.0, 137.0, 42.0, 0.075 + near * 0.85 * pulse),
+                    lineWidth: lineW,
+                    cap: DashLineCap.butt,
+                    join: DashLineJoin.miter,
+                    dash: nil
+                )
+                cx = cx + dx
             }
-            canvas.strokePath(
-                path: evaHexPath(cx, cy, r),
-                color: rgba(232.0, 137.0, 42.0, cellAlpha),
-                lineWidth: lineW,
-                cap: DashLineCap.butt,
-                join: DashLineJoin.miter,
-                dash: nil
-            )
-            cx = cx + dx
+            row = row + 1
+            cy = cy + dy
         }
-        row = row + 1
-        cy = cy + dy
+    } else {
+        let mesh = DashPath()
+        var row = 0
+        var cy = -r * 0.6
+        while cy < sp.height + r {
+            var cx = -r
+            if row % 2 == 1 {
+                cx = cx + dx * 0.5
+            }
+            while cx < sp.width + dx {
+                mesh.moveTo(cx + hx, cy - hy)
+                mesh.lineTo(cx + hx, cy + hy)
+                mesh.lineTo(cx, cy + r)
+                mesh.lineTo(cx - hx, cy + hy)
+                mesh.lineTo(cx - hx, cy - hy)
+                mesh.lineTo(cx, cy - r)
+                mesh.close()
+                cx = cx + dx
+            }
+            row = row + 1
+            cy = cy + dy
+        }
+        canvas.strokePath(
+            path: mesh,
+            color: rgba(232.0, 137.0, 42.0, 0.075),
+            lineWidth: lineW,
+            cap: DashLineCap.butt,
+            join: DashLineJoin.miter,
+            dash: nil
+        )
     }
 
     // Horizontal scan band on the same pulse: sweeps top to bottom while the ring expands.
@@ -1447,8 +1498,9 @@ public func drawEvaConsoleTheme(
     //
     // Trigger source: `evaParkLocked` (lock bit of DIS 0x01:0xB2 + speed 0). The BLE profile has no
     // kickstand field, so a deployed stand is only visible through the lock it causes.
-    // Two standstill signatures share one banner: power cut with the wheel stopped, or a steady
-    // 10-150 W trickle with the wheel stopped for two seconds (the H-gear case).
+    // Two standstill signatures share one banner: power cut with the wheel stopped (reported lock bit,
+    // or a dead stop drawing nothing at all), or a steady 30-150 W trickle with the wheel stopped for
+    // three seconds (the H-gear case).
     let tricklePark = evaParkTrickle(s, now: evaClockNow())
     let parkRequested = evaParkRequest(s) || tricklePark
     let parkShow = evaParkDeploy(
